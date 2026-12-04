@@ -27,7 +27,8 @@ import { ALLOW_SAME } from './i18n-fix/fr-en-data.mjs'
 import { SAME } from './i18n-fix/misc-data.mjs'
 
 const transPath = 'src/i18n/translations.ts'
-const content = fs.readFileSync(transPath, 'utf8')
+// Un checkout Windows en autocrlf livre des CRLF : une ligne non normalisée ne matche aucune clé.
+const content = fs.readFileSync(transPath, 'utf8').replace(/\r\n/g, '\n')
 const lines = content.split('\n')
 
 // ── Parse: split file into language blocks ──────────────────────────────────

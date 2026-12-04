@@ -23,7 +23,8 @@ const TRANS_PATH = 'src/i18n/translations.ts'
 const SRC_DIR = 'src'
 
 // ── Catalogue ────────────────────────────────────────────────────────────────
-const lines = fs.readFileSync(TRANS_PATH, 'utf8').split('\n')
+// Un checkout Windows en autocrlf livre des CRLF : une ligne non normalisée ne matche aucune clé.
+const lines = fs.readFileSync(TRANS_PATH, 'utf8').replace(/\r\n/g, '\n').split('\n')
 const blockStart = /^ {2}([a-z]{2}): \{/
 const keyLine = /^ {6}"((?:[^"\\]|\\.)+)": "(.*)",?$/
 const languages = {}
