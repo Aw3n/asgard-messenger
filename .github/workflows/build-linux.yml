@@ -23,10 +23,18 @@ jobs:
       # prebuilds pour toutes les plateformes (linux-x64, linux-arm64, darwin,
       # win32) et se sélectionnent à l'exécution : la machine qui emballe
       # n'a aucune incidence sur l'arch du paquet, d'où un seul runner.
-      # npm install (pas ci) car le lockfile est régénéré après mise à jour des deps.
-      - run: npm install
+      # npm ci : le lockfile est versionné, la CI installe exactement les
+      # versions qui ont été auditées et testées.
+      - run: npm ci
 
       - run: npm run build:icons
+
+      # Porte de livraison : lint, types, audits i18n et de structure, puis
+      # toute la suite. Un rouge ici doit empêcher l'empaquetage, pas seulement
+      # s'afficher. scripts/check-ci-gate.mjs garde ces deux étapes en place.
+      - run: npm run check:all
+      - run: npm test
+
       - run: npm run build
 
       # Pas de --x64/--arm64 : les archs sont celles déclarées dans build.linux.target

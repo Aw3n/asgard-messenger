@@ -37,8 +37,9 @@
     "check:selectors": "node scripts/check-store-selectors.mjs",
     "check:emoji": "node scripts/check-no-emoji-icons.mjs",
     "check:native": "node scripts/check-native-runtime.mjs",
+    "check:ci": "node scripts/check-ci-gate.mjs",
     "audit:labels": "node scripts/find-hardcoded-labels.mjs",
-    "check:all": "npm run lint && npm run typecheck && npm run check:presence && npm run check:teardown && npm run check:i18n && npm run check:i18n-interp && npm run check:i18n-modules && npm run check:devtools && npm run check:selectors && npm run check:emoji && npm run check:native && node scripts/audit-languages.mjs",
+    "check:all": "npm run lint && npm run typecheck && npm run check:presence && npm run check:teardown && npm run check:i18n && npm run check:i18n-interp && npm run check:i18n-modules && npm run check:devtools && npm run check:selectors && npm run check:emoji && npm run check:ci && npm run check:native && node scripts/audit-languages.mjs",
     "verify:build": "node scripts/verify-build-labels.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit && tsc -p tsconfig.preload.json --noEmit",
     "preview": "vite preview"
