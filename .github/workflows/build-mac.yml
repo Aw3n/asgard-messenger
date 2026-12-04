@@ -15,7 +15,11 @@ jobs:
           # dernière image x86_64 proposée par GitHub, jusqu'en août 2027.
           - runner: macos-15-intel
             arch: x64
-          - runner: macos-14   # Apple Silicon
+          # macos-14 n'est plus proposée : le 04/12/2026 son job était annulé à
+          # la seconde même (« The configuration 'macos-14-arm64-us-default'
+          # is not supported »), et l'image a disparu de la table des runners
+          # d'actions/runner-images. macos-15 est l'image arm64 qui la remplace.
+          - runner: macos-15   # Apple Silicon
             arch: arm64
     runs-on: ${{ matrix.runner }}
     steps:
