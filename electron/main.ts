@@ -1,10 +1,11 @@
-import { app, BrowserWindow, Menu, globalShortcut, dialog } from 'electron'
+import { app, BrowserWindow, Menu, globalShortcut, dialog, session } from 'electron'
 import path from 'path'
 import fs from 'fs'
 import { setupIpcHandlers, setPendingDeepLink } from './ipc/handlers'
 import { AsgardTray } from './tray'
 import { configureFirewall } from './services/FirewallService'
 import { openExternalSafe } from './utils/openExternal'
+import { createPermissionRequestHandler } from './utils/permissions'
 
 const isDev = process.env.NODE_ENV === 'development' || process.argv.includes('--dev')
 
@@ -385,6 +386,8 @@ async function initialize(): Promise<void> {
   // Set app metadata
   app.setAppUserModelId('com.asgard.messenger')
   app.setName('Asgard')
+
+  session.defaultSession.setPermissionRequestHandler(createPermissionRequestHandler())
 
   // Drop the default Electron menu — voir installApplicationMenu() pour le
   // pourquoi, notamment sur macOS où le menu par défaut offre la console.
