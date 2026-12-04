@@ -36,8 +36,9 @@
     "check:devtools": "node scripts/check-devtools.mjs",
     "check:selectors": "node scripts/check-store-selectors.mjs",
     "check:emoji": "node scripts/check-no-emoji-icons.mjs",
+    "check:native": "node scripts/check-native-runtime.mjs",
     "audit:labels": "node scripts/find-hardcoded-labels.mjs",
-    "check:all": "npm run lint && npm run typecheck && npm run check:presence && npm run check:teardown && npm run check:i18n && npm run check:i18n-interp && npm run check:i18n-modules && npm run check:devtools && npm run check:selectors && npm run check:emoji && node scripts/audit-languages.mjs",
+    "check:all": "npm run lint && npm run typecheck && npm run check:presence && npm run check:teardown && npm run check:i18n && npm run check:i18n-interp && npm run check:i18n-modules && npm run check:devtools && npm run check:selectors && npm run check:emoji && npm run check:native && node scripts/audit-languages.mjs",
     "verify:build": "node scripts/verify-build-labels.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit && tsc -p tsconfig.preload.json --noEmit",
     "preview": "vite preview"
@@ -51,6 +52,7 @@
     "compact-encoding": "^3.7.1",
     "corestore": "^7.16.1",
     "eventemitter3": "^5.0.4",
+    "fs-native-extensions": "1.5.5",
     "framer-motion": "^11.3.0",
     "hyperbee": "^2.27.3",
     "hyperblobs": "^2.13.0",
@@ -67,6 +69,8 @@
     "react-i18next": "^17.0.8",
     "react-router-dom": "^7.18.7",
     "react-virtuoso": "^4.7.11",
+    "rocksdb-native": "3.19.7",
+    "udx-native": "1.22.2",
     "z32": "^1.1.0",
     "zustand": "^4.5.4"
   },
@@ -96,6 +100,11 @@
     "vite": "^5.3.4",
     "vitest": "^2.0.3",
     "wait-on": "^7.2.0"
+  },
+  "overrides": {
+    "udx-native": "1.22.2",
+    "rocksdb-native": "3.19.7",
+    "fs-native-extensions": "1.5.5"
   },
   "build": {
     "appId": "com.asgard.messenger",
