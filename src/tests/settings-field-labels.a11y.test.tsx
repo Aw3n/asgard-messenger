@@ -121,9 +121,15 @@ describe('champs de la page de réglages', () => {
     )
     await openSection('settings.devices')
 
-    expect(screen.getByLabelText('settings.microphone')).toHaveValue('mic-1')
-    expect(screen.getByLabelText('settings.camera')).toHaveValue('cam-1')
-    expect(screen.getByLabelText('settings.speaker')).toHaveValue('spk-1')
+    // Le choix affiché de chaque sélecteur est posé par un effet, après le titre.
+    const microphone = await screen.findByLabelText('settings.microphone')
+    const camera = screen.getByLabelText('settings.camera')
+    const speaker = screen.getByLabelText('settings.speaker')
+    await waitFor(() => {
+      expect(microphone).toHaveValue('mic-1')
+      expect(camera).toHaveValue('cam-1')
+      expect(speaker).toHaveValue('spk-1')
+    })
   })
 
   it('distingue micro, caméra et haut-parleur : trois noms, trois contrôles', async () => {
@@ -134,8 +140,11 @@ describe('champs de la page de réglages', () => {
     )
     await openSection('settings.devices')
 
-    expect(screen.getByLabelText('settings.microphone')).not.toBe(screen.getByLabelText('settings.camera'))
-    expect(screen.getByLabelText('settings.speaker')).not.toBe(screen.getByLabelText('settings.camera'))
+    const microphone = await screen.findByLabelText('settings.microphone')
+    const camera = screen.getByLabelText('settings.camera')
+    const speaker = screen.getByLabelText('settings.speaker')
+    expect(microphone).not.toBe(camera)
+    expect(speaker).not.toBe(camera)
   })
 })
 

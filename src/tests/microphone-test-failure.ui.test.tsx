@@ -6,7 +6,7 @@
  * annonçait déjà le sien. Le micro doit dire son échec, et le test suivant doit
  * pouvoir être relancé.
  */
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
@@ -48,6 +48,8 @@ beforeAll(() => {
 
 const toasts = () => useUIStore.getState().toasts
 
+// Le titre de la section paraît au premier rendu ; la rangée du micro attend
+// l'état posé par un effet.
 async function openDevices() {
   render(
     <MemoryRouter>
@@ -56,8 +58,14 @@ async function openDevices() {
   )
   fireEvent.click(screen.getByRole('button', { name: 'settings.devices' }))
   await screen.findByRole('heading', { level: 3, name: 'settings.devices' })
-  return screen.getByRole('button', { name: 'settings.testMic' })
+  return screen.findByRole('button', { name: 'settings.testMic' })
 }
+
+// clearAllMocks ne vide pas les réponses « une seule fois » non consommées.
+beforeEach(() => {
+  testMicrophone.mockReset()
+  testMicrophone.mockResolvedValue(() => {})
+})
 
 afterEach(() => {
   cleanup()

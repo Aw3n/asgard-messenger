@@ -64,6 +64,9 @@ beforeAll(() => {
 
 const toasts = () => useUIStore.getState().toasts
 
+// Le titre de la section paraît au premier rendu ; les rangées de périphériques
+// attendent l'état posé par un effet. C'est le bouton de la rangée caméra qui
+// dit que la page est prête.
 async function openDevices() {
   render(
     <MemoryRouter>
@@ -71,17 +74,21 @@ async function openDevices() {
     </MemoryRouter>,
   )
   fireEvent.click(screen.getByRole('button', { name: 'settings.devices' }))
-  await screen.findByRole('heading', { level: 3, name: 'settings.devices' })
+  await screen.findByRole('button', { name: 'settings.testCamera' })
 }
 
 const micSelect = () => screen.getByRole('combobox', { name: 'settings.microphone' })
 const camSelect = () => screen.getByRole('combobox', { name: 'settings.camera' })
 const video = () => document.querySelector('video') as HTMLVideoElement
 
+// clearAllMocks ne vide pas les réponses « une seule fois » non consommées :
+// un test qui se termine avant son appel laisse sa réponse au test suivant.
 beforeEach(() => {
   devicesState.error = null
   deviceListeners.clear()
+  testMicrophone.mockReset()
   testMicrophone.mockResolvedValue(() => {})
+  testCamera.mockReset()
   testCamera.mockResolvedValue({ stream: {}, stop: () => {} })
   useUIStore.setState({ toasts: [] })
 })
