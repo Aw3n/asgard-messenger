@@ -20,8 +20,8 @@
  *     modules du processus ne nomme pas les natifs en mode Node : seul
  *     `process.dlopen`, que tout `require('…node')` emprunte, en garde trace.
  * R3  aucun paquet natif détecté, un paquet obligatoire du lockfile absent de
- *     node_modules, un binaire Electron introuvable : rien n'est vérifié,
- *     rien ne passe.
+ *     node_modules, un binaire Electron introuvable ou qui ne démarre pas :
+ *     rien n'est vérifié, rien ne passe.
  *
  * Un plantage natif tue le processus sans rendre la main : chaque paquet a donc
  * son propre essai, et un coupable n'en masque pas un autre.
@@ -124,10 +124,17 @@ const runUnderElectron = (script, item) => spawnSync(electron, ['-e', script], {
 })
 
 let electronVersion = 'inconnue'
-try {
-  const versions = runUnderElectron("process.stdout.write(JSON.stringify(process.versions))", 'null')
-  electronVersion = JSON.parse(versions.stdout).electron
-} catch { electronVersion = 'inconnue' }
+const versions = runUnderElectron("process.stdout.write(JSON.stringify(process.versions))", 'null')
+let parsed = null
+try { parsed = JSON.parse(versions.stdout) } catch { parsed = null }
+if (!parsed || typeof parsed.electron !== 'string') {
+  // Un Electron qui ne démarre pas ferait porter à chaque module natif une
+  // panne qui n'est pas la sienne (bibliothèque système absente, exécutable erroné).
+  console.error(`le binaire Electron ne démarre pas (${versions.signal ? `signal ${versions.signal}` : `code ${versions.status}`}) : ${(versions.stderr || versions.stdout || '').split(/\r?\n/)[0]}`)
+  console.error('sans lui, aucun binaire natif n\'est vérifié')
+  process.exit(1)
+}
+electronVersion = parsed.electron
 
 for (const d of nativeDirs) {
   const label = `${d.key.slice('node_modules/'.length)}@${d.version}`
