@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, globalShortcut, dialog, session } from 'electron'
+import { app, BrowserWindow, Menu, dialog, session } from 'electron'
 import path from 'path'
 import fs from 'fs'
 import { setupIpcHandlers, setPendingDeepLink } from './ipc/handlers'

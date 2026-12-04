@@ -1595,7 +1595,6 @@ export class NetworkService extends EventEmitter {
     const info = this.peerInfos.get(this.resolvePeerKey(peerId))
     if (info) {
       try {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (info as any).priority = prioritized ? 4 : 2 // VERY_HIGH_PRIORITY or NORMAL_PRIORITY
         console.log('[NetworkService] Peer', peerId.slice(0, 16), 'priority set to:', prioritized ? 'VERY_HIGH (4)' : 'NORMAL (2)')
       } catch {
@@ -3233,7 +3232,7 @@ interface HyperDHTServer {
 }
 
 interface HyperswarmInstance {
-  on: (event: string, handler: (...args: any[]) => void) => void // eslint-disable-line @typescript-eslint/no-explicit-any
+  on: (event: string, handler: (...args: any[]) => void) => void
   join: (topic: Buffer, options?: { client?: boolean; server?: boolean; limit?: number }) => { flushed: () => Promise<void> }
   leave: (topic: Buffer) => Promise<void>
   destroy: (options?: { force?: boolean }) => Promise<void>
@@ -3283,7 +3282,7 @@ interface PeerSocket {
   write: (data: Buffer, cb?: (err: Error | null) => void) => boolean
   // Hyperswarm sockets are SecretStreams: flush waits for encrypted data and transport.
   flush: () => Promise<boolean>
-  on: (event: string, handler: (...args: any[]) => void) => void // eslint-disable-line @typescript-eslint/no-explicit-any
+  on: (event: string, handler: (...args: any[]) => void) => void
   remotePublicKey?: Buffer
   // OPTIMIZATION: SecretStream properties for session identification and metrics
   handshakeHash?: Buffer
