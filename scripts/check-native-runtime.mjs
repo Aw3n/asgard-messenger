@@ -104,14 +104,17 @@ const probe = `
   const item = JSON.parse(process.env.ASGARD_NATIVE_PROBE)
   const out = (s) => fs.writeSync(1, s + '\\n')
   const norm = (p) => path.normalize(p.replace(/^\\\\\\\\\\?\\\\/, '')).toLowerCase()
+  // Node charge un .node depuis son chemin réel : sous un lien symbolique, il diffère du chemin demandé.
+  const real = (p) => { try { return fs.realpathSync.native(p) } catch { return p } }
+  const canon = (p) => norm(real(p))
   const loaded = []
   const dlopen = process.dlopen
   process.dlopen = function (mod, file) { loaded.push(file); return dlopen.apply(this, arguments) }
   try {
     require(item.dir)
-    const mine = loaded.map(norm).filter((f) => f.startsWith(norm(item.dir) + path.sep))
+    const mine = loaded.map(canon).filter((f) => f.startsWith(canon(item.dir) + path.sep))
     if (mine.length === 0) out('SANS-EFFET')
-    else out('CHARGE ' + path.relative(norm(item.dir), mine[0]))
+    else out('CHARGE ' + path.relative(canon(item.dir), mine[0]))
   } catch (e) {
     out('ERREUR ' + String(e && e.message).split(String.fromCharCode(10))[0].slice(0, 160))
   }
