@@ -312,7 +312,7 @@ function setupNetworkHandlers(win: BrowserWindow): void {
     return await networkService.join(topic)
   })
 
-  ipcMain.handle('network:setIdentity', async (_event, publicKeyHex: string) => {
+  ipcMain.handle('network:setIdentity', async (_event, publicKeyHex: string, pqPublicKeyHex?: string) => {
     // Derive a 32-byte seed from the Ed25519 public key for deterministic Hyperswarm identity
     const crypto = await import('crypto')
     const seed = crypto.createHash('sha256').update(publicKeyHex).digest()
@@ -322,6 +322,8 @@ function setupNetworkHandlers(win: BrowserWindow): void {
     // this.localPublicKey is null and the identity is never sent — breaking
     // all presence detection and contact discovery.
     networkService.setLocalPublicKey(publicKeyHex)
+    // La clé ML-DSA-44 part sur la trame 0x06, à la suite de l'identité Ed25519.
+    networkService.setLocalPqPublicKey(typeof pqPublicKeyHex === 'string' ? pqPublicKeyHex : null)
     await networkService.setSeed(seed.toString('hex'))
     return { peerId: seed.toString('hex').slice(0, 64) }
   })

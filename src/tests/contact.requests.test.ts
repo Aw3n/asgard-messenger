@@ -193,6 +193,7 @@ describe('ChatService — demande entrante', () => {
     const peer = newPeer()
     seedContact(peer, 'pending', 'incoming')
     vi.spyOn(cryptoService, 'sign').mockResolvedValue('sig')
+    vi.spyOn(cryptoService, 'signPq').mockResolvedValue('pq-sig')
     vi.spyOn(p2pService, 'sendRawMessage').mockResolvedValue(undefined)
 
     await chatService.sendMessage(

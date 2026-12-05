@@ -1,6 +1,6 @@
 import type { Message, Mention, OutgoingMessage, ProtocolMessage, Contact, UserStatus, NetworkPeer } from '@/types'
 import { p2pService } from './P2PService'
-import { cryptoService } from './CryptoService'
+import { cryptoService, PQ_SIGNATURE_HEX_LENGTH, PQ_PUBLIC_KEY_HEX_LENGTH } from './CryptoService'
 import { storageService } from './StorageService'
 import { groupService } from './GroupService'
 import { ringtoneService } from './RingtoneService'
@@ -149,6 +149,9 @@ class ChatService {
   private pendingIdentifiedPeers: Map<string, string> = new Map()
   // Keep the latest presence authoritative when identity arrives later.
   private lastPresenceStatus: Map<string, UserStatus> = new Map()
+  // Clé publique ML-DSA-44 épinglée par identité Ed25519 : dès qu'elle est
+  // connue, tout message de ce pair doit porter une signature post-quantique valide.
+  private pqPublicKeys: Map<string, string> = new Map()
   private static readonly MAX_PENDING_PER_PEER = 500
   private static readonly MAX_PENDING_AGE = 7 * 24 * 60 * 60 * 1000 // 7 days
   /** Nombre de renvois avant de marquer un message définitivement « failed » */
@@ -159,6 +162,8 @@ class ChatService {
   private static readonly MAX_INCOMING_ID = 128
   private static readonly MAX_INCOMING_MENTIONS = 32
   private static readonly MAX_INCOMING_SIGNATURE = 256
+  private static readonly MAX_INCOMING_PQ_SIGNATURE = PQ_SIGNATURE_HEX_LENGTH
+  private static readonly MAX_INCOMING_PQ_PUBLIC_KEY = PQ_PUBLIC_KEY_HEX_LENGTH
   private static readonly REACTION_MAX_ATTEMPTS = 3
 
   static getInstance(): ChatService {
@@ -459,7 +464,8 @@ class ChatService {
     // in our contacts list. The identity exchange happens via a dedicated Protomux
     // 'asgard-id' channel right after connection. This maps the Hyperswarm Noise
     // peer ID to the application-level Ed25519 public key, enabling contact lookup.
-    p2pService.on('peer:identified', (data: { peerId: string; publicKey: string }) => {
+    p2pService.on('peer:identified', (data: { peerId: string; publicKey: string; pqPublicKey?: string }) => {
+      this.pinPqPublicKey(data.publicKey, data.pqPublicKey)
       const contact = useContactStore.getState().getContact(data.publicKey)
       const msg = `[ChatService] === PEER IDENTIFIED: ${data.publicKey.slice(0, 32)} | Noise: ${data.peerId.slice(0, 32)} | In contacts: ${!!contact}`
       console.log(msg)
@@ -872,7 +878,7 @@ class ChatService {
       // payload est déjà signé ci-dessus (~5-20 ms gagnés par message).
       await p2pService.sendRawMessage(peerId, 'chat:message', signedMessage)
       useMessageStore.getState().updateStatus(signedMessage.id, resolvedId, 'sent')
-      storageService.saveMessage(resolvedId, signedMessage).catch(console.error)
+      this.persistMessage(resolvedId, signedMessage)
       this.ensureConversation(resolvedId, peerId, signedMessage)
       console.log('[ChatService] Message sent:', signedMessage.id)
       return 'sent'
@@ -903,20 +909,14 @@ class ChatService {
     const message = useMessageStore.getState().getMessage(messageId, conversationId)
     if (!message || message.deleted) throw new Error('Message not found')
 
-    const signature = await cryptoService.sign({
-      id: message.id,
-      content: message.content,
-      timestamp: message.timestamp,
-      senderId: message.senderId,
-    })
-    const signedMessage: Message = { ...message, signature }
+    const signedMessage: Message = { ...message, ...(await this.signMessage(message)) }
 
     this.confirmReplyContact(peerId)
 
     try {
       await p2pService.sendRawMessage(peerId, 'chat:message', signedMessage)
       useMessageStore.getState().updateStatus(messageId, conversationId, 'sent')
-      storageService.saveMessage(conversationId, signedMessage).catch(console.error)
+      this.persistMessage(conversationId, signedMessage)
       return 'sent'
     } catch (err) {
       console.warn('[ChatService] retry failed — message re-queued:', err)
@@ -939,6 +939,65 @@ class ChatService {
   }
 
   /**
+   * Signe un message avec les deux algorithmes : Ed25519 (identité) et
+   * ML-DSA-44 (post-quantique). Les deux signatures portent le même payload.
+   */
+  private async signMessage(message: {
+    id: string
+    content: string
+    timestamp: number
+    senderId: string
+  }): Promise<{ signature: string; pqSignature: string }> {
+    const payload = {
+      id: message.id,
+      content: message.content,
+      timestamp: message.timestamp,
+      senderId: message.senderId,
+    }
+    const signature = await cryptoService.sign(payload)
+    const pqSignature = await cryptoService.signPq(payload)
+    return { signature, pqSignature }
+  }
+
+  /**
+   * Persiste un message sans sa signature ML-DSA-44 : elle ne sert que sur le
+   * fil (4840 caractères, plus de dix fois le poids d'un message court) et
+   * n'est jamais relue — un renvoi resigne le message.
+   */
+  private persistMessage(conversationId: string, message: Message): void {
+    const stored = { ...message }
+    delete stored.pqSignature
+    storageService.saveMessage(conversationId, stored).catch(console.error)
+  }
+
+  /**
+   * Épingle la clé publique ML-DSA-44 annoncée par un pair. Une clé différente
+   * pour une identité déjà connue est refusée : la clé dérive de la graine
+   * Ed25519, elle ne change donc jamais pour un même pair. La clé déjà stockée
+   * sur le contact fait foi même après redémarrage — sinon un pair qui aurait
+   * cassé Ed25519 pourrait réimposer sa clé post-quantique à chaque session.
+   */
+  private pinPqPublicKey(ed25519: string, pqPublicKey?: string): void {
+    if (typeof pqPublicKey !== 'string' || pqPublicKey.length !== ChatService.MAX_INCOMING_PQ_PUBLIC_KEY) return
+
+    const contact = useContactStore.getState().getContact(ed25519)
+    const known = this.pqPublicKeys.get(ed25519) ?? contact?.pqPublicKey
+    if (known) {
+      if (known !== pqPublicKey) {
+        console.warn('[ChatService] !!! CHANGEMENT DE CLÉ ML-DSA refusé pour', ed25519.slice(0, 32))
+      }
+      this.pqPublicKeys.set(ed25519, known)
+      return
+    }
+
+    this.pqPublicKeys.set(ed25519, pqPublicKey)
+    if (contact) {
+      useContactStore.getState().updateContact(ed25519, { pqPublicKey })
+      storageService.saveContact({ ...contact, pqPublicKey }).catch(() => {})
+    }
+  }
+
+  /**
    * Crée le message local puis le signe. Le message signé est réutilisé tel
    * quel par les renvois : re-passer par messageStore.sendMessage créerait un
    * doublon dans la conversation à chaque tentative.
@@ -953,13 +1012,7 @@ class ChatService {
       senderId
     )
     try {
-      const signature = await cryptoService.sign({
-        id: message.id,
-        content: message.content,
-        timestamp: message.timestamp,
-        senderId: message.senderId,
-      })
-      return { ...message, signature }
+      return { ...message, ...(await this.signMessage(message)) }
     } catch (err) {
       // Erreur locale (signature) : rien à réessayer sur le réseau.
       // On laisse un échec visible au lieu d'un spinner éternel.
@@ -1031,7 +1084,7 @@ class ChatService {
       try {
         await p2pService.sendRawMessage(peerId, 'chat:message', pending.message)
         useMessageStore.getState().updateStatus(pending.message.id, pending.conversationId, 'sent')
-        storageService.saveMessage(pending.conversationId, pending.message).catch(console.error)
+        this.persistMessage(pending.conversationId, pending.message)
         console.log(`[ChatService] Pending message sent successfully (attempt ${pending.attempts + 1})`)
       } catch (err) {
         pending.attempts++
@@ -1452,21 +1505,14 @@ class ChatService {
     }
 
     // Sign the message
-    const signature = await cryptoService.sign({
-      id: updatedMessage.id,
-      content: updatedMessage.content,
-      timestamp: updatedMessage.timestamp,
-      senderId: updatedMessage.senderId,
-    })
-
-    const signedMessage = { ...updatedMessage, signature }
+    const signedMessage = { ...updatedMessage, ...(await this.signMessage(updatedMessage)) }
 
     // PERFORMANCE: Optimistic UI update + sendRawMessage to skip double signing
     useMessageStore.getState().updateStatus(updatedMessage.id, toConversationId, 'sent')
     const sendPromise = p2pService.sendRawMessage(toPeerId, 'chat:message', signedMessage)
 
     // Fire-and-forget storage
-    storageService.saveMessage(toConversationId, signedMessage).catch(console.error)
+    this.persistMessage(toConversationId, signedMessage)
     await sendPromise
   }
 
@@ -1692,19 +1738,12 @@ class ChatService {
     })
 
     // Sign and send the message
-    const signature = await cryptoService.sign({
-      id: message.id,
-      content: message.content,
-      timestamp: message.timestamp,
-      senderId: message.senderId,
-    })
-
-    const signedMessage = { ...message, signature }
+    const signedMessage = { ...message, ...(await this.signMessage(message)) }
     await p2pService.sendMessage(peerId, 'chat:message', signedMessage)
     useMessageStore.getState().updateStatus(message.id, resolvedId, 'sent')
 
     // Persist to storage
-    storageService.saveMessage(resolvedId, signedMessage).catch(console.error)
+    this.persistMessage(resolvedId, signedMessage)
   }
 
   /**
@@ -1785,21 +1824,14 @@ class ChatService {
     )
 
     // Sign and send
-    const signature = await cryptoService.sign({
-      id: message.id,
-      content: message.content,
-      timestamp: message.timestamp,
-      senderId: message.senderId,
-    })
-
-    const signedMessage = { ...message, signature }
+    const signedMessage = { ...message, ...(await this.signMessage(message)) }
     await p2pService.sendMessage(peerId, 'chat:thread', {
       parentMessageId,
       message: signedMessage,
     })
     useMessageStore.getState().updateStatus(message.id, resolvedId, 'sent')
 
-    storageService.saveMessage(resolvedId, signedMessage).catch(console.error)
+    this.persistMessage(resolvedId, signedMessage)
   }
 
   /**
@@ -1827,18 +1859,11 @@ class ChatService {
     )
 
     // Sign and send with priority flag
-    const signature = await cryptoService.sign({
-      id: message.id,
-      content: message.content,
-      timestamp: message.timestamp,
-      senderId: message.senderId,
-    })
-
-    const signedMessage = { ...message, signature, priority: true }
+    const signedMessage = { ...message, ...(await this.signMessage(message)), priority: true }
     await p2pService.sendMessage(peerId, 'chat:message', signedMessage)
     useMessageStore.getState().updateStatus(message.id, resolvedId, 'sent')
 
-    storageService.saveMessage(resolvedId, signedMessage).catch(console.error)
+    this.persistMessage(resolvedId, signedMessage)
   }
 
   /**
@@ -1876,18 +1901,11 @@ class ChatService {
       identity.keyPair.publicKey
     )
 
-    const signature = await cryptoService.sign({
-      id: message.id,
-      content: message.content,
-      timestamp: message.timestamp,
-      senderId: message.senderId,
-    })
-
-    const signedMessage = { ...message, signature }
+    const signedMessage = { ...message, ...(await this.signMessage(message)) }
     await p2pService.sendMessage(peerId, 'chat:poll', signedMessage)
     useMessageStore.getState().updateStatus(message.id, resolvedId, 'sent')
 
-    storageService.saveMessage(resolvedId, signedMessage).catch(console.error)
+    this.persistMessage(resolvedId, signedMessage)
   }
 
   /**
@@ -1942,18 +1960,11 @@ class ChatService {
       identity.keyPair.publicKey
     )
 
-    const signature = await cryptoService.sign({
-      id: message.id,
-      content: message.content,
-      timestamp: message.timestamp,
-      senderId: message.senderId,
-    })
-
-    const signedMessage = { ...message, signature }
+    const signedMessage = { ...message, ...(await this.signMessage(message)) }
     await p2pService.sendMessage(peerId, 'chat:location', signedMessage)
     useMessageStore.getState().updateStatus(message.id, resolvedId, 'sent')
 
-    storageService.saveMessage(resolvedId, signedMessage).catch(console.error)
+    this.persistMessage(resolvedId, signedMessage)
   }
 
   /**
@@ -1987,18 +1998,11 @@ class ChatService {
       identity.keyPair.publicKey
     )
 
-    const signature = await cryptoService.sign({
-      id: message.id,
-      content: message.content,
-      timestamp: message.timestamp,
-      senderId: message.senderId,
-    })
-
-    const signedMessage = { ...message, signature }
+    const signedMessage = { ...message, ...(await this.signMessage(message)) }
     await p2pService.sendMessage(peerId, 'chat:event', signedMessage)
     useMessageStore.getState().updateStatus(message.id, resolvedId, 'sent')
 
-    storageService.saveMessage(resolvedId, signedMessage).catch(console.error)
+    this.persistMessage(resolvedId, signedMessage)
   }
 
   /**
@@ -2030,18 +2034,11 @@ class ChatService {
       identity.keyPair.publicKey
     )
 
-    const signature = await cryptoService.sign({
-      id: message.id,
-      content: message.content,
-      timestamp: message.timestamp,
-      senderId: message.senderId,
-    })
-
-    const signedMessage = { ...message, signature }
+    const signedMessage = { ...message, ...(await this.signMessage(message)) }
     await p2pService.sendMessage(peerId, 'chat:task', signedMessage)
     useMessageStore.getState().updateStatus(message.id, resolvedId, 'sent')
 
-    storageService.saveMessage(resolvedId, signedMessage).catch(console.error)
+    this.persistMessage(resolvedId, signedMessage)
   }
 
   /**
@@ -2077,18 +2074,11 @@ class ChatService {
       identity.keyPair.publicKey
     )
 
-    const signature = await cryptoService.sign({
-      id: message.id,
-      content: message.content,
-      timestamp: message.timestamp,
-      senderId: message.senderId,
-    })
-
-    const signedMessage = { ...message, signature }
+    const signedMessage = { ...message, ...(await this.signMessage(message)) }
     await p2pService.sendMessage(peerId, 'chat:contact', signedMessage)
     useMessageStore.getState().updateStatus(message.id, resolvedId, 'sent')
 
-    storageService.saveMessage(resolvedId, signedMessage).catch(console.error)
+    this.persistMessage(resolvedId, signedMessage)
   }
 
   /**
@@ -2120,18 +2110,11 @@ class ChatService {
 
         messageIds.push(message.id)
 
-        const signature = await cryptoService.sign({
-          id: message.id,
-          content: message.content,
-          timestamp: message.timestamp,
-          senderId: message.senderId,
-        })
-
-        const signedMessage = { ...message, signature }
+        const signedMessage = { ...message, ...(await this.signMessage(message)) }
         await p2pService.sendMessage(peerId, 'chat:broadcast', signedMessage)
         useMessageStore.getState().updateStatus(message.id, resolvedId, 'sent')
 
-        storageService.saveMessage(resolvedId, signedMessage).catch(console.error)
+        this.persistMessage(resolvedId, signedMessage)
       } catch (error) {
         console.error(`Failed to broadcast to ${peerId}:`, error)
       }
@@ -3193,6 +3176,24 @@ class ChatService {
     } catch (err) {
       console.warn('[ChatService] Signature verification error:', err)
       return // Reject on verification failure
+    }
+
+    // POST-QUANTIQUE : dès que la clé ML-DSA-44 du pair est épinglée, un message
+    // sans signature post-quantique valide est rejeté. Sans cette exigence, un
+    // attaquant qui casserait Ed25519 n'aurait qu'à retirer la signature ML-DSA.
+    const pqPublicKey = this.pqPublicKeys.get(msg.from)
+    if (pqPublicKey) {
+      if (typeof message.pqSignature !== 'string'
+        || message.pqSignature.length !== ChatService.MAX_INCOMING_PQ_SIGNATURE
+        || !(await cryptoService.verifyPq(
+          { id: message.id, content: message.content, timestamp: message.timestamp, senderId: message.senderId },
+          message.pqSignature,
+          pqPublicKey
+        ))) {
+        console.warn('[ChatService] !!! SIGNATURE ML-DSA absente ou invalide from:', msg.from?.slice(0, 32), '| msgId:', message.id?.slice(0, 8))
+        try { window.asgard.debugLog('[ChatService] ML-DSA signature rejected from: ' + msg.from?.slice(0, 32)) } catch {}
+        return
+      }
     }
 
     // CRITICAL: Mark sender as online when we receive any message from them.

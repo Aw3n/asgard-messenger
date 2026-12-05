@@ -221,6 +221,7 @@ describe('ChatService — renvoi d’un message en échec', () => {
       templates: [],
     })
     vi.spyOn(cryptoService, 'sign').mockResolvedValue('signature')
+    vi.spyOn(cryptoService, 'signPq').mockResolvedValue('pq-signature')
     vi.spyOn(storageService, 'saveMessage').mockResolvedValue(undefined)
   }
 

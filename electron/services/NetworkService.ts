@@ -64,6 +64,8 @@ export class NetworkService extends EventEmitter {
   private initPromise: Promise<void> | null = null
   private localPublicKey: string | null = null
   private peerPublicKeyMap: Map<string, string> = new Map() // Hyperswarm peerId → Ed25519 pk
+  private localPqPublicKey: string | null = null
+  private peerPqPublicKeyMap: Map<string, string> = new Map() // Hyperswarm peerId → ML-DSA-44 pk
   private peerChannels: Map<string, { main: any; media: any; file: any }> = new Map() // Protomux channels per peer
   private peerInfos: Map<string, any> = new Map() // PeerInfo for prioritization
   // KEEP-ALIVE APPLICATIF : le keep-alive Hyperswarm (transport TCP/noise, 15s) ne détecte pas
@@ -193,6 +195,17 @@ export class NetworkService extends EventEmitter {
   setLocalPublicKey(publicKeyHex: string): void {
     this.localPublicKey = publicKeyHex
     console.log('[NetworkService] Local Ed25519 public key set:', publicKeyHex.slice(0, 32) + '...')
+  }
+
+  // Clé publique ML-DSA-44 = 1312 octets (FIPS 204), soit 2624 caractères hex.
+  private static readonly PQ_PUBLIC_KEY_HEX_LENGTH = 1312 * 2
+
+  /**
+   * Set the local ML-DSA-44 public key (hex) announced right after the Ed25519
+   * identity, on frame 0x06. Peers on older builds ignore that frame.
+   */
+  setLocalPqPublicKey(pqPublicKeyHex: string | null): void {
+    this.localPqPublicKey = pqPublicKeyHex
   }
 
   /**
@@ -1664,6 +1677,7 @@ export class NetworkService extends EventEmitter {
     publicKey: string
     remotePublicKey: string
     ed25519PublicKey: string | null
+    pqPublicKey: string | null
     connected: true
     channelReady: boolean
   }> {
@@ -1672,6 +1686,7 @@ export class NetworkService extends EventEmitter {
       publicKey: string
       remotePublicKey: string
       ed25519PublicKey: string | null
+      pqPublicKey: string | null
       connected: true
       channelReady: boolean
     }> = []
@@ -1681,6 +1696,7 @@ export class NetworkService extends EventEmitter {
         publicKey: peerId,
         remotePublicKey: peer.socket?.remotePublicKey?.toString('hex') ?? peerId,
         ed25519PublicKey: this.peerPublicKeyMap.get(peerId) ?? null,
+        pqPublicKey: this.peerPqPublicKeyMap.get(peerId) ?? null,
         connected: true,
         channelReady: !!peer.sendMessage,
       })
@@ -2233,6 +2249,7 @@ export class NetworkService extends EventEmitter {
     this.profileMissStreak.clear()
     this.reconnectAttempts.clear()
     this.peerPublicKeyMap.clear()
+    this.peerPqPublicKeyMap.clear()
     this.peerLatency.clear()
     this.peerScores.clear()
     this.blockedPeers.clear()
@@ -2256,9 +2273,27 @@ export class NetworkService extends EventEmitter {
       payload[0] = 0x01
       idBuf.copy(payload, 1)
       sendMsg.send(payload)
+      this.sendPqIdentityFrame(sendMsg)
       console.log('[NetworkService] === IDENTITY SENT to peer:', peerId.slice(0, 32))
     } catch (err) {
       console.warn('[NetworkService] Identity send failed:', err)
+    }
+  }
+
+  /**
+   * Annonce la clé publique ML-DSA-44 sur la trame 0x06, à la suite de
+   * l'identité Ed25519. Les builds antérieurs l'ignorent (marqueur inconnu).
+   */
+  private sendPqIdentityFrame(sendMsg: { send: (data: Buffer) => void }): void {
+    if (!this.localPqPublicKey) return
+    try {
+      const pqBuf = Buffer.from(this.localPqPublicKey, 'utf-8')
+      const payload = Buffer.alloc(1 + pqBuf.length)
+      payload[0] = 0x06
+      pqBuf.copy(payload, 1)
+      sendMsg.send(payload)
+    } catch (err) {
+      console.warn('[NetworkService] PQ identity send failed:', err)
     }
   }
 
@@ -2389,7 +2424,20 @@ export class NetworkService extends EventEmitter {
           const remotePk = data.slice(1).toString('utf-8')
           this.peerPublicKeyMap.set(peerId, remotePk)
           logMain(`[NetworkService] === IDENTITY RECEIVED from peer: ${peerId.slice(0, 32)} → ${remotePk.slice(0, 32)}`)
-          this.emit('peer:identified', { peerId, publicKey: remotePk })
+          this.emit('peer:identified', { peerId, publicKey: remotePk, pqPublicKey: this.peerPqPublicKeyMap.get(peerId) })
+          return
+        }
+        if (data[0] === 0x06) {
+          // Clé publique ML-DSA-44 (hex, 1312 octets — FIPS 204) annoncée par le
+          // pair. Elle n'a de sens qu'associée à son identité Ed25519 déjà reçue.
+          const remotePq = data.slice(1).toString('utf-8')
+          if (remotePq.length !== NetworkService.PQ_PUBLIC_KEY_HEX_LENGTH) {
+            logMain(`[NetworkService] ⚠️ Clé ML-DSA ignorée (longueur ${remotePq.length}) from ${peerId.slice(0, 16)}`)
+            return
+          }
+          this.peerPqPublicKeyMap.set(peerId, remotePq)
+          const remotePk = this.peerPublicKeyMap.get(peerId)
+          if (remotePk) this.emit('peer:identified', { peerId, publicKey: remotePk, pqPublicKey: remotePq })
           return
         }
         if (data[0] === 0x02) {
@@ -2428,7 +2476,7 @@ export class NetworkService extends EventEmitter {
             if (existing !== ed25519) {
               this.peerPublicKeyMap.set(peerId, ed25519)
               logMain(`[NetworkService] Auto-identified peer from JSON: ${peerId.slice(0, 16)} → ${ed25519.slice(0, 16)}`)
-              this.emit('peer:identified', { peerId, publicKey: ed25519 })
+              this.emit('peer:identified', { peerId, publicKey: ed25519, pqPublicKey: this.peerPqPublicKeyMap.get(peerId) })
             }
           }
         }
@@ -2763,6 +2811,7 @@ export class NetworkService extends EventEmitter {
       if (peer.sendMessage) {
         try {
           peer.sendMessage.send(payload)
+          this.sendPqIdentityFrame(peer.sendMessage)
           console.log('[NetworkService] Re-sent identity to peer:', peerId.slice(0, 16))
         } catch (err) {
           console.warn('[NetworkService] Failed to re-identify peer:', peerId.slice(0, 16), err)

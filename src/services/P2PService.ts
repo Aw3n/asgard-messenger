@@ -245,7 +245,11 @@ class P2PService extends EventEmitter {
       // ChatService ne peut adresser ni présence ni message au contact.
       if (ed25519 && (force || this.ed25519ToNoiseMap.get(ed25519) !== peer.id)) {
         this.ed25519ToNoiseMap.set(ed25519, peer.id)
-        this.emit('peer:identified', { peerId: peer.id, publicKey: ed25519 })
+        this.emit('peer:identified', {
+          peerId: peer.id,
+          publicKey: ed25519,
+          pqPublicKey: peer.pqPublicKey ?? undefined,
+        })
       }
     }
 

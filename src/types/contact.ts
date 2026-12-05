@@ -9,6 +9,8 @@ export type ContactRelation = 'contact' | 'blocked' | 'pending' | 'favorite'
 export interface Contact {
   /** Contact's public key (primary ID) */
   publicKey: string
+  /** Clé publique ML-DSA-44 épinglée (hex), reçue avec l'identité */
+  pqPublicKey?: string
   /** Display name (user's custom label or the contact's own name) */
   displayName: string
   /** Contact's self-reported display name */

@@ -39,7 +39,7 @@ export interface AsgardAPI {
   }
   // Network (Hyperswarm / P2P)
   network: {
-    setIdentity: (publicKeyHex: string) => Promise<{ peerId: string }>
+    setIdentity: (publicKeyHex: string, pqPublicKeyHex?: string) => Promise<{ peerId: string }>
     deriveNoisePublicKey: (ed25519PublicKeyHex: string) => Promise<string>
     join: (topic: string) => Promise<void>
     leave: (topic: string) => Promise<void>
@@ -99,7 +99,7 @@ export interface AsgardAPI {
     onMessage: (callback: (msg: NetworkMessage) => void) => () => void
     onMedia: (callback: (msg: NetworkMessage) => void) => () => void
     onFile: (callback: (msg: NetworkMessage) => void) => () => void
-    onPeerIdentified: (callback: (data: { peerId: string; publicKey: string }) => void) => () => void
+    onPeerIdentified: (callback: (data: { peerId: string; publicKey: string; pqPublicKey?: string }) => void) => () => void
     onPeerBanned: (callback: (data: { peerId: string; reason?: string }) => void) => () => void
     onStatusUpdate: (callback: (status: NetworkStatusInfo) => void) => () => void
     setLocalPublicKey: (publicKeyHex: string) => Promise<void>
@@ -290,7 +290,8 @@ contextBridge.exposeInMainWorld('asgard', {
     importSeedPhrase: (words: string[]) => ipcRenderer.invoke('identity:importSeedPhrase', words),
   },
   network: {
-    setIdentity: (publicKeyHex: string) => ipcRenderer.invoke('network:setIdentity', publicKeyHex),
+    setIdentity: (publicKeyHex: string, pqPublicKeyHex?: string) =>
+      ipcRenderer.invoke('network:setIdentity', publicKeyHex, pqPublicKeyHex),
     deriveNoisePublicKey: (ed25519PublicKeyHex: string) => ipcRenderer.invoke('network:deriveNoisePublicKey', ed25519PublicKeyHex),
     join: (topic: string) => ipcRenderer.invoke('network:join', topic),
     leave: (topic: string) => ipcRenderer.invoke('network:leave', topic),
@@ -362,7 +363,7 @@ contextBridge.exposeInMainWorld('asgard', {
       createListener('network:media', callback),
     onFile: (callback: (msg: NetworkMessage) => void) =>
       createListener('network:file', callback),
-    onPeerIdentified: (callback: (data: { peerId: string; publicKey: string }) => void) =>
+    onPeerIdentified: (callback: (data: { peerId: string; publicKey: string; pqPublicKey?: string }) => void) =>
       createListener('network:peerIdentified', callback),
     onPeerBanned: (callback: (data: { peerId: string; reason?: string }) => void) =>
       createListener('network:peerBanned', callback),
@@ -598,6 +599,7 @@ interface PeerInfo {
   publicKey: string
   remotePublicKey: string
   ed25519PublicKey?: string | null
+  pqPublicKey?: string | null
   connected: boolean
 }
 

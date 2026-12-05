@@ -269,7 +269,7 @@ const App: React.FC = () => {
       try {
         const pkHex = bytesToHexSafe(identity.keyPair.publicKey)
         dlog('[App] Setting network identity: ' + pkHex.slice(0, 32) + '...')
-        await window.asgard.network.setIdentity(pkHex)
+        await window.asgard.network.setIdentity(pkHex, cryptoService.getPqPublicKeyHex() ?? undefined)
         dlog('[App] Network identity set')
       } catch (err) {
         derr('[App] Failed to set network identity:', err)

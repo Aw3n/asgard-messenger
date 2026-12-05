@@ -30,7 +30,7 @@ export interface AsgardElectronAPI {
     importSeedPhrase: (words: string[]) => Promise<IdentityAPIResult>
   }
   network: {
-    setIdentity: (publicKeyHex: string) => Promise<{ peerId: string }>
+    setIdentity: (publicKeyHex: string, pqPublicKeyHex?: string) => Promise<{ peerId: string }>
     deriveNoisePublicKey: (ed25519PublicKeyHex: string) => Promise<string>
     join: (topic: string) => Promise<void>
     leave: (topic: string) => Promise<void>
@@ -91,7 +91,7 @@ export interface AsgardElectronAPI {
     onMessage: (callback: (msg: NetworkAPIMessage) => void) => () => void
     onMedia: (callback: (msg: NetworkAPIMessage) => void) => () => void
     onFile: (callback: (msg: NetworkAPIMessage) => void) => () => void
-    onPeerIdentified: (callback: (data: { peerId: string; publicKey: string }) => void) => () => void
+    onPeerIdentified: (callback: (data: { peerId: string; publicKey: string; pqPublicKey?: string }) => void) => () => void
     onPeerBanned: (callback: (data: { peerId: string; reason?: string }) => void) => () => void
     onStatusUpdate: (callback: (status: NetworkAPIStatus) => void) => () => void
     setLocalPublicKey: (publicKeyHex: string) => Promise<void>
@@ -276,6 +276,7 @@ interface PeerAPIInfo {
   publicKey: string
   remotePublicKey: string
   ed25519PublicKey?: string | null
+  pqPublicKey?: string | null
   connected: boolean
 }
 

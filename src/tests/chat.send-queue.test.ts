@@ -58,6 +58,7 @@ let saveSpy: MockInstance<typeof storageService.saveMessage>
 beforeEach(() => {
   resetStores()
   vi.spyOn(cryptoService, 'sign').mockResolvedValue('signature')
+  vi.spyOn(cryptoService, 'signPq').mockResolvedValue('pq-signature')
   saveSpy = vi.spyOn(storageService, 'saveMessage').mockResolvedValue(undefined)
 })
 

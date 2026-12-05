@@ -236,6 +236,8 @@ export interface Message {
   }
   /** Cryptographic signature */
   signature?: string
+  /** Signature ML-DSA-44 du même payload (post-quantique) */
+  pqSignature?: string
   /** Whether the message is pinned */
   pinned?: boolean
   /** Link previews extracted from content */

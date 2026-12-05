@@ -3,6 +3,7 @@ import '@testing-library/jest-dom'
 
 // Mock Electron API for tests
 const mockAsgardAPI = {
+  debugLog: vi.fn(),
   setLanguage: vi.fn().mockResolvedValue(true),
   window: {
     minimize: vi.fn(),
@@ -30,6 +31,7 @@ const mockAsgardAPI = {
     leave: vi.fn().mockResolvedValue(undefined),
     flush: vi.fn().mockResolvedValue(undefined),
     joinPeer: vi.fn().mockResolvedValue(undefined),
+    prioritize: vi.fn().mockResolvedValue(undefined),
     connectToContact: vi.fn().mockResolvedValue(undefined),
     deriveNoisePublicKey: vi.fn().mockResolvedValue('c'.repeat(64)),
     fetchProfile: vi.fn().mockResolvedValue(null),
