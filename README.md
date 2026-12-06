@@ -56,7 +56,7 @@ Asgard/
     │   └── uiStore.ts         # Theme, modals, toasts
     │
     ├── services/              # Business logic layer
-    │   ├── CryptoService.ts   # Web Crypto API (sign/verify/encrypt)
+    │   ├── CryptoService.ts   # Ed25519 + ML-DSA-44 signing, AES-GCM encryption
     │   ├── P2PService.ts      # Hyperswarm bridge + message signing
     │   └── ChatService.ts     # Chat orchestration
     │
@@ -91,14 +91,15 @@ Asgard/
 | Build | Vite 5 |
 | Styling | TailwindCSS 3 + Framer Motion |
 | State | Zustand 4 + Immer |
-| Routing | React Router 6 |
+| Routing | React Router 7 |
 | Lists | React Virtuoso (virtualized) |
 | P2P Network | Hyperswarm 4 · HyperDHT 6 |
 | Storage | Hypercore 11 · Hyperbee 2 · Corestore 7 |
 | Blobs | Hyperblobs 2 |
 | Multiplexing | Protomux 3 (3 dedicated channels) |
 | Collaboration | Autobase 7 |
-| Cryptography | Web Crypto API (Ed25519, AES-GCM) |
+| Cryptography | @noble/ed25519 (Ed25519) · @noble/post-quantum (ML-DSA-44, FIPS 204) · Web Crypto API (SHA-256, AES-GCM) |
+| Native modules | udx-native 1.22.2 · rocksdb-native 3.19.7 · fs-native-extensions 1.5.5 (pinned for Electron 31) |
 | Testing | Vitest + Testing Library |
 
 ---
@@ -125,15 +126,21 @@ User A                              User B
 **Topic derivation**: `SHA-256("asgard:conversation:" + sorted([pkA, pkB]))`  
 Both parties arrive at the same topic independently — no coordination server needed.
 
+Signed message payloads carry a second signature, **ML-DSA-44 (FIPS 204)**, whose key pair is derived
+from the same seed as the Ed25519 identity. The envelope above stays Ed25519-only so that older
+builds keep verifying it.
+
 ---
 
 ## Security Model
 
 | Threat | Mitigation |
 |--------|-----------|
-| MITM | Ed25519 message signing — every message is verified |
+| MITM | Hybrid signing — every message carries an Ed25519 signature and an ML-DSA-44 signature, both verified |
 | Replay attacks | Monotonic sequence numbers + deduplication cache |
 | Identity spoofing | Public key IS the identity — cryptographically bound |
+| Post-quantum forgery / downgrade | Once a contact's ML-DSA-44 key is pinned, a message without a valid post-quantum signature is rejected, and a key change is refused |
+| Seed phrase restore | The 24-word phrase derives both key pairs (HKDF-SHA256), so a restore needs nothing new |
 | Key theft | Private keys stored in Electron userData, non-extractable |
 | Spam/Flood | Peer firewall + blocked contacts list |
 | Data corruption | Hypercore integrity checks (Merkle trees) |
@@ -143,7 +150,7 @@ Both parties arrive at the same topic independently — no coordination server n
 ## Installation
 
 ### Prerequisites
-- Node.js 20+
+- Node.js 20.19+ (required by the post-quantum library; CI uses 22)
 - npm 10+
 - Windows 11 (for Mica effect), or Linux / macOS for those platforms
 
@@ -188,8 +195,8 @@ A Windows-built AppImage will crash because Holepunch native addons are the wron
 **AppImage (recommended, no root):**
 
 ```bash
-chmod +x Asgard-*-linux-x64.AppImage
-./Asgard-*-linux-x64.AppImage
+chmod +x Asgard-*-linux-x86_64.AppImage
+./Asgard-*-linux-x86_64.AppImage
 ```
 
 If FUSE is missing (`fuse: failed to exec fusermount`):
@@ -197,7 +204,7 @@ If FUSE is missing (`fuse: failed to exec fusermount`):
 ```bash
 sudo apt install libfuse2   # Debian/Ubuntu
 # or extract without FUSE:
-APPIMAGE_EXTRACT_AND_RUN=1 ./Asgard-*-linux-x64.AppImage
+APPIMAGE_EXTRACT_AND_RUN=1 ./Asgard-*-linux-x86_64.AppImage
 ```
 
 **Debian / Ubuntu (.deb):**
@@ -235,6 +242,14 @@ npm run test:watch
 
 # With UI
 npm run test:ui
+```
+
+```bash
+# Lint, types, i18n audits and native module load check
+npm run check:all
+
+# Check that the packaged app embeds the expected strings
+npm run verify:build
 ```
 
 ---
@@ -295,6 +310,7 @@ npm run test:ui
 - [x] Identity creation (Ed25519) + 24-word seed phrase backup
 - [x] P2P messaging (Hyperswarm)
 - [x] Message signing + verification
+- [x] Hybrid post-quantum signatures (Ed25519 + ML-DSA-44, FIPS 204) with pinned keys and downgrade protection
 - [x] Replay attack protection
 - [x] Contact management + QR code identity sharing
 - [x] Conversation persistence (Hypercore + Hyperbee)
@@ -334,17 +350,20 @@ npm run test:ui
 - [x] Peer scoring & smart routing (latency tracking)
 - [x] Corestore auto-replication on connect (`findingPeers`)
 - [x] Deterministic Noise keypair from Ed25519 identity
+- [x] Holepunch stack updated (HyperDHT 6.37, Hypercore 11.41, Protomux 3.13, Corestore 7.16)
 
 **Platform & UX**
 - [x] Windows 11 Mica effect
 - [x] Themes (multiple, dark / light adaptive)
-- [x] i18n — multilingual UI
+- [x] i18n — 25 languages
 - [x] Packaging: Windows (NSIS + portable), Linux (AppImage, deb, pacman, tar.gz), macOS (dmg, zip) — x64 + arm64
 - [x] macOS builds in CI (GitHub Actions)
+- [x] CI gate: lint, types and tests run before packaging (Linux & macOS workflows, manual dispatch)
+- [x] Native modules pinned for Electron 31 (udx-native, rocksdb-native, fs-native-extensions)
 - [x] Hardened release builds (DevTools disabled)
 
 ### Planned
-- [ ] Holepunch dependency updates (HyperDHT 6.34, Hypercore 11.35, Protomux 3.12, Corestore 7.12)
+- [ ] Post-quantum signatures on the P2P envelope (presence, typing, receipts, call signalling) — still Ed25519-only for compatibility with older builds
 - [ ] Auto-updates (electron-updater)
 - [ ] macOS code signing & notarization (requires an Apple Developer certificate)
 - [ ] Corestore 7 → Corestore 11 migration (RocksDB backend)
