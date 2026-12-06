@@ -9,6 +9,8 @@ export type ContactRelation = 'contact' | 'blocked' | 'pending' | 'favorite'
 export interface Contact {
   /** Contact's public key (primary ID) */
   publicKey: string
+  /** Clé publique ML-DSA-44 épinglée (hex), reçue avec l'identité */
+  pqPublicKey?: string
   /** Display name (user's custom label or the contact's own name) */
   displayName: string
   /** Contact's self-reported display name */
@@ -21,6 +23,11 @@ export interface Contact {
   customStatus?: string
   /** Relationship type */
   relation: ContactRelation
+  /**
+   * Sens d'une demande encore en attente : `incoming` (le pair nous a ajoutés)
+   * ou `outgoing` (nous l'avons ajouté, en attendant sa réponse).
+   */
+  requestDirection?: 'incoming' | 'outgoing'
   /** Whether the contact's identity has been verified */
   verified: boolean
   /** Custom note about this contact */

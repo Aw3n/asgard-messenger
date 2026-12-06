@@ -7,7 +7,17 @@
  * Private keys NEVER leave the local machine.
  */
 import * as ed from '@noble/ed25519'
-import { sha512 } from '@noble/hashes/sha2.js'
+import { sha256, sha512 } from '@noble/hashes/sha2.js'
+import { hkdf } from '@noble/hashes/hkdf.js'
+import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js'
+
+// ML-DSA-44 (FIPS 204) signe le même message que Ed25519 : casser Ed25519 ne
+// suffit alors plus à forger un message. La paire est dérivée de la graine
+// Ed25519, elle-même issue de la phrase BIP39 : la phrase restaure les deux.
+// Les longueurs viennent de la norme ; crypto.hybrid.test.ts les compare à la lib.
+export const PQ_PUBLIC_KEY_HEX_LENGTH = 1312 * 2
+export const PQ_SIGNATURE_HEX_LENGTH = 2420 * 2
+const PQ_INFO = new TextEncoder().encode('asgard/ml-dsa-44/v1')
 
 // CRITICAL: @noble/ed25519 v3.x requires SHA-512 hash function to be configured.
 // Cast to any to bypass strict Uint8Array<ArrayBuffer> vs Uint8Array<ArrayBufferLike> mismatch
@@ -30,6 +40,8 @@ export class CryptoService {
   private static instance: CryptoService
   private rawPublicKey: Uint8Array | null = null
   private rawPrivateKey: Uint8Array | null = null
+  private pqPublicKey: Uint8Array | null = null
+  private pqSecretKey: Uint8Array | null = null
   private lastTimestamp = 0
   private subCounter = 0
 
@@ -61,6 +73,12 @@ export class CryptoService {
     // PKCS8 Ed25519 DER is 48 bytes: 16-byte header + 32-byte seed
     this.rawPrivateKey = secretKeyDer.slice(secretKeyDer.length - 32)
 
+    // noble 2.4 type le hachage de hkdf plus largement que celui exporté par sha2.js.
+    const pqSeed = hkdf(sha256 as Parameters<typeof hkdf>[0], this.rawPrivateKey, undefined, PQ_INFO, 32)
+    const pq = ml_dsa44.keygen(pqSeed)
+    this.pqPublicKey = pq.publicKey
+    this.pqSecretKey = pq.secretKey
+
     console.log('[CryptoService] Raw key lengths: pub:', this.rawPublicKey.length, '| priv:', this.rawPrivateKey.length)
     try { window.asgard.debugLog('[CryptoService] key lens: pubDer=' + publicKeyDer.length + ' privDer=' + secretKeyDer.length + ' rawPub=' + this.rawPublicKey.length + ' rawPriv=' + this.rawPrivateKey.length) } catch {}
 
@@ -85,7 +103,7 @@ export class CryptoService {
   async sign(payload: unknown): Promise<string> {
     if (!this.rawPrivateKey) throw new Error('Key pair not imported')
 
-    const data = new TextEncoder().encode(JSON.stringify(payload))
+    const data = this.encodePayload(payload)
     console.log('[CryptoService] sign: data len:', data.length, '| key len:', this.rawPrivateKey.length)
     const signature = await ed.signAsync(data, this.rawPrivateKey)
     console.log('[CryptoService] sign: signature len:', signature.length)
@@ -107,13 +125,53 @@ export class CryptoService {
       // Extract raw 32-byte public key from SPKI DER (last 32 bytes)
       const rawPub = publicKeyDer.slice(publicKeyDer.length - 32)
 
-      const data = new TextEncoder().encode(JSON.stringify(payload))
+      const data = this.encodePayload(payload)
       const signature = hexToBytes(signatureHex)
 
       return await ed.verifyAsync(signature, data, rawPub)
     } catch {
       return false
     }
+  }
+
+  /**
+   * Sign the same payload with the local ML-DSA-44 private key.
+   * A message carries both signatures: breaking Ed25519 alone no longer forges it.
+   */
+  async signPq(payload: unknown): Promise<string> {
+    if (!this.pqSecretKey) throw new Error('PQ key pair not derived')
+
+    return bytesToHex(ml_dsa44.sign(this.encodePayload(payload), this.pqSecretKey))
+  }
+
+  /**
+   * Verify an ML-DSA-44 signature against a raw public key (hex, no DER wrapper).
+   * A wrong length is rejected before any decoding: the field is attacker-controlled.
+   */
+  async verifyPq(
+    payload: unknown,
+    signatureHex: string,
+    publicKeyHex: string
+  ): Promise<boolean> {
+    try {
+      if (signatureHex.length !== PQ_SIGNATURE_HEX_LENGTH) return false
+      if (publicKeyHex.length !== PQ_PUBLIC_KEY_HEX_LENGTH) return false
+
+      return ml_dsa44.verify(hexToBytes(signatureHex), this.encodePayload(payload), hexToBytes(publicKeyHex))
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * Local ML-DSA-44 public key (hex), announced to peers with the Ed25519 identity.
+   */
+  getPqPublicKeyHex(): string | null {
+    return this.pqPublicKey ? bytesToHex(this.pqPublicKey) : null
+  }
+
+  private encodePayload(payload: unknown): Uint8Array {
+    return new TextEncoder().encode(JSON.stringify(payload))
   }
 
   /**
